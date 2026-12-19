@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Feed</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%20100%20100%27%3E%3Ctext%20y%3D%27.95em%27%20font-size%3D%2792%27%3E%F0%9F%93%B0%3C/text%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%20100%20100%27%3E%3Ctext%20y%3D%27.95em%27%20font-size%3D%2792%27%3E%F0%9F%93%B0%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #fbfaf8; --panel: #ffffff; --ink: #1b1a18; --muted: #6b6862;
+    --line: #e4e0d9; --accent: #8c2f24; --chip: #f1eee8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16151a; --panel: #1e1d23; --ink: #ece9e4; --muted: #9a958d;
+      --line: #302e37; --accent: #e0776a; --chip: #272630;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 46rem; margin: 0 auto; padding: 2rem 1.1rem 4rem; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.25rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .35rem; letter-spacing: -.01em; }
+  .built { color: var(--muted); font-size: .82rem; margin: 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0 1.5rem; }
+  .chip {
+    font: inherit; font-size: .85rem; cursor: pointer; color: var(--ink);
+    background: var(--chip); border: 1px solid transparent; border-radius: 999px;
+    padding: .3rem .8rem;
+    /* A long press excludes a source, so suppress the OS text-selection
+       callout that would otherwise fire at the same moment.
+       touch-action also drops the 300ms double-tap delay. */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  .chip:hover { border-color: var(--line); }
+  /* Three states: focused (solid), excluded (struck through), and dimmed —
+     the last for sources merely not focused, so a focus reads as one bright
+     chip rather than eight rejected ones. */
+  .sources { gap: .35rem; }
+  .chip.src { font-size: .78rem; padding: .25rem .6rem; }
+  .chip.src.is-focus { background: var(--accent); color: #fff; }
+  .chip.src.is-focus .count { opacity: .75; }
+  .chip.src.is-excluded { opacity: .38; text-decoration: line-through; }
+  .chip.src.is-dimmed { opacity: .45; }
+  /* Visible feedback while a long press is arming, so a hold that hasn't
+     registered yet is distinguishable from one that has. */
+  .chip.src.is-pressing { transform: scale(.92); opacity: .7; }
+  .chip.src {
+    transition: transform .12s ease, opacity .12s ease;
+    /* Not `manipulation`: that leaves the browser free to reinterpret the
+       touch as a page scroll, and Android fires pointercancel the moment it
+       starts considering that — killing the long press every time. `none`
+       claims touches on a chip outright. The row is a thin strip, so
+       scrolling elsewhere is unaffected. */
+    touch-action: none;
+  }
+  .chip.src[hidden], .chip.link[hidden] { display: none; }
+  .view { margin-top: -.9rem; }
+  #unread-only.is-active { background: var(--accent); color: #fff; }
+  /* Read stories stay on the page but recede, so the eye lands on what's
+     new without anything disappearing unless you ask for it. */
+  .item.is-read { opacity: .5; }
+  .item.is-read .headline { font-weight: 500; color: var(--muted); }
+  /* Fixed square so the box doesn't resize when the tick appears. */
+  .mark {
+    font: inherit; font-size: .78rem; line-height: 1; cursor: pointer;
+    margin-left: auto; flex: none; width: 1.15rem; height: 1.15rem;
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0; border-radius: 4px;
+    /* Same colour whether ticked or not: the tick alone carries the state.
+       Using --line for the empty box made it invisible in dark mode, where
+       the border and the panel behind it are nearly the same value. */
+    background: none; border: 1px solid var(--accent); color: var(--accent);
+  }
+  .mark:hover { background: var(--chip); }
+  .count { opacity: .55; margin-left: .35rem; font-variant-numeric: tabular-nums; }
+  .chip.link {
+    background: none; color: var(--muted); text-decoration: underline;
+    padding: .25rem .4rem; font-size: .78rem;
+  }
+  footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  .problems { color: var(--muted); font-size: .8rem; margin: 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .item {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: .85rem 1rem; margin-bottom: .6rem;
+  }
+  .item[hidden] { display: none; }
+  .headline {
+    color: var(--ink); text-decoration: none; font-weight: 600;
+    font-size: 1.03rem; line-height: 1.35; display: block;
+  }
+  .headline:hover { color: var(--accent); text-decoration: underline; }
+  .summary { color: var(--muted); font-size: .9rem; margin: .35rem 0 0; }
+  .meta {
+    display: flex; gap: .5rem; align-items: baseline;
+    margin: .5rem 0 0; font-size: .78rem; color: var(--muted);
+  }
+  .source { font-weight: 600; color: var(--accent); }
+  .meta time::before { content: "·"; margin-right: .5rem; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>News Feed</h1>
+    <p class="built"><span id="shown">73</span> stories ·
+       <span id="unread">0</span> unread · updated
+       <time id="built" datetime="2026-12-19T19:06:34.282229+00:00">19 Dec 2026 19:06 UTC</time></p>
+  </header>
+
+  <nav class="filters sources" id="sources">
+    <button class="chip src" data-source="aaron-mat">Aaron Maté<span class="count">1</span></button><button class="chip src" data-source="asa-winstanley">Asa Winstanley<span class="count">2</span></button><button class="chip src" data-source="breakthrough-news">Breakthrough News<span class="count">8</span></button><button class="chip src" data-source="cosmonaut">Cosmonaut<span class="count">4</span></button><button class="chip src" data-source="critique-of-crisis-theory">Critique of Crisis Theory<span class="count">1</span></button><button class="chip src" data-source="electronic-intifada">Electronic Intifada<span class="count">17</span></button><button class="chip src" data-source="gabriel-rockhill">Gabriel Rockhill<span class="count">2</span></button><button class="chip src" data-source="jason-hickel">Jason Hickel<span class="count">1</span></button><button class="chip src" data-source="media-lens">Media Lens<span class="count">1</span></button><button class="chip src" data-source="mintpress-news">MintPress News<span class="count">4</span></button><button class="chip src" data-source="monthly-review">Monthly Review<span class="count">3</span></button><button class="chip src" data-source="venezuelanalysis">Venezuelanalysis<span class="count">11</span></button><button class="chip src" data-source="vijay-prashad">Vijay Prashad<span class="count">6</span></button><button class="chip src" data-source="weekly-worker">Weekly Worker<span class="count">8</span></button><button class="chip src" data-source="where-s-your-ed-at">Where&#x27;s Your Ed At<span class="count">4</span></button>
+    <button class="chip link" id="clear" hidden>all</button>
+  </nav>
+
+  <nav class="filters view">
+    <button class="chip" id="unread-only" type="button">unread only</button>
+    <button class="chip link" id="mark-all" type="button">mark all read</button>
+  </nav>
+
+  <ul id="list">
+    <li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/19/students-fight-to-protect-public-education-in-india-amid-push-for-privatization"><a class="headline" href="https://breakthroughnews.org/2026/12/19/students-fight-to-protect-public-education-in-india-amid-push-for-privatization/" target="_blank" rel="noopener noreferrer">Students fight to protect public education in India amid push for privatization</a><p class="summary">The right-wing governments in the country have shut down thousands of public schools in the last decade, depriving millions of children their right to education.</p><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-19T18:42:24+00:00">19 Dec 18:42</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="cosmonaut" data-id="http://cosmonautmag.com/2026/12/fifth-column-talk"><a class="headline" href="http://cosmonautmag.com/2026/12/fifth-column-talk" target="_blank" rel="noopener noreferrer">Fifth Column Talk</a><p class="summary">Joshua Morris examines a troubling chapter in American Communist history: the CPUSA&#x27;s expulsion of Japanese American members and support for internment under Executive Order 9066, contrasting their failures to oppose…</p><p class="meta"><span class="source">Cosmonaut</span><time datetime="2026-12-19T04:35:30+00:00">19 Dec 04:35</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/icc-issues-arrest-warrants-for-two-venezuelan-officials"><a class="headline" href="https://venezuelanalysis.com/news/icc-issues-arrest-warrants-for-two-venezuelan-officials/" target="_blank" rel="noopener noreferrer">ICC Issues Arrest Warrants for Two Venezuelan Officials</a><p class="summary">Mérida, December 18, 2026 (venezuelanalysis.com) – Pre-Trial Chamber I of the International Criminal Court (ICC) issued arrest warrants on December 17 for two Venezuelan military counterintelligence officials, Alexander…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-19T00:10:51+00:00">19 Dec 00:10</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/18/thousands-protest-against-saied-marking-16-years-since-tunisian-revolution"><a class="headline" href="https://breakthroughnews.org/2026/12/18/thousands-protest-against-saied-marking-16-years-since-tunisian-revolution/" target="_blank" rel="noopener noreferrer">Thousands protest against Saied marking 16 years since Tunisian revolution</a><p class="summary">Tunisians took to the streets on the 16th anniversary of the 2010 revolution, protesting against President Kais Saied&#x27;s economic policies and restrictions on political freedoms.</p><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-18T23:16:39+00:00">18 Dec 23:16</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/18/israel-kills-four-nepalese-un-peacekeepers-in-southern-syria"><a class="headline" href="https://breakthroughnews.org/2026/12/18/israel-kills-four-nepalese-un-peacekeepers-in-southern-syria/" target="_blank" rel="noopener noreferrer">Israel kills four Nepalese UN peacekeepers in southern Syria</a><p class="summary">The assault was launched less than one week after Gadi Eisenkot became Israel’s new prime minister, which, for many, signals no change from his predecessor’s approach.</p><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-18T22:20:54+00:00">18 Dec 22:20</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/maureen-clare-murphy/genocide-gets-liberal-mask"><a class="headline" href="https://electronicintifada.net/blogs/maureen-clare-murphy/genocide-gets-liberal-mask" target="_blank" rel="noopener noreferrer">Genocide gets a liberal mask</a><p class="summary">Softer tone doesn’t end the suffering of Palestinians.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-18T22:00:35+00:00">18 Dec 22:00</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/18/iran-demands-an-immediate-end-to-the-us-naval-blockade-calls-it-a-form-of-military-aggression"><a class="headline" href="https://breakthroughnews.org/2026/12/18/iran-demands-an-immediate-end-to-the-us-naval-blockade-calls-it-a-form-of-military-aggression/" target="_blank" rel="noopener noreferrer">Iran demands an immediate end to the US naval blockade, calls it a form of military aggression</a><p class="summary">The possibility for fresh escalation in the region arises after Iran announced on Tuesday that its armed forces will break the US naval blockade, if necessary by force in the coming days.</p><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-18T21:52:11+00:00">18 Dec 21:52</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="where-s-your-ed-at" data-id="https://www.wheresyoured.at/premium-the-haters-guide-to-supermicro"><a class="headline" href="https://www.wheresyoured.at/premium-the-haters-guide-to-supermicro/" target="_blank" rel="noopener noreferrer">Premium: The Hater&#x27;s Guide to Supermicro</a><p class="summary">The 30,000 Foot View: Supermicro, one of the largest AI server manufacturers (and one of NVIDIA’s largest GPU customers by proxy), has a history of accounting scandals and circular financing, got delisted from the…</p><p class="meta"><span class="source">Where&#x27;s Your Ed At</span><time datetime="2026-12-18T20:11:33+00:00">18 Dec 20:11</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/18/i-have-never-bled-this-much-women-in-france-report-tear-gas-health-effects"><a class="headline" href="https://breakthroughnews.org/2026/12/18/i-have-never-bled-this-much-women-in-france-report-tear-gas-health-effects/" target="_blank" rel="noopener noreferrer">‘I have never bled this much’: women in France report tear gas health effects</a><p class="summary">Thousands of women across France report reproductive health issues after tear gas exposure during recent protests, including heavy bleeding and miscarriages.</p><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-18T18:51:53+00:00">18 Dec 18:51</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/nora-barrows-friedman/gaza-orphan-born-shrapnel-wounds-his-back"><a class="headline" href="https://electronicintifada.net/blogs/nora-barrows-friedman/gaza-orphan-born-shrapnel-wounds-his-back" target="_blank" rel="noopener noreferrer">Gaza orphan born with shrapnel wounds in his back</a><p class="summary">Israel bombs a girls’ school in Gaza.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-18T15:50:17+00:00">18 Dec 15:50</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/18/iran-hezbollah-yemen-how-washingtons-2026-gamble-backfired"><a class="headline" href="https://breakthroughnews.org/2026/12/18/iran-hezbollah-yemen-how-washingtons-2026-gamble-backfired/" target="_blank" rel="noopener noreferrer">Iran, Hezbollah, Yemen: how Washington’s 2026 gamble backfired</a><p class="summary">Ten months after the US and Israel went to war on Iran, Tehran announced its forces have orders to strike US warships enforcing the naval blockade.</p><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-18T10:21:00+00:00">18 Dec 10:21</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/last-issue-of-2026"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/last-issue-of-2026/" target="_blank" rel="noopener noreferrer">Last issue of 2026</a><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/online-communist-forum-sunday-december-20-5pm"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/online-communist-forum-sunday-december-20-5pm/" target="_blank" rel="noopener noreferrer">Online Communist Forum, Sunday December 20 5pm</a><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/trophic-limits-and-soviet-ecocide"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/trophic-limits-and-soviet-ecocide/" target="_blank" rel="noopener noreferrer">Trophic limits and Soviet ecocide</a><p class="summary">Environmentally, target‑driven bureaucratic socialism was no better than profit‑driven capitalism. Arguably, in the absence of an organised working class counterpower, it could have been worse. Jack Conrad presents the…</p><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/king-corbyn-and-the-inepts"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/king-corbyn-and-the-inepts/" target="_blank" rel="noopener noreferrer">King Corbyn and the inepts</a><p class="summary">With a considerably shrunken membership the result was always a forgone conclusion. The latest online plebiscite has dispensed with the farce of ‘collective leadership’. Now the Leader will decide everything without the…</p><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/programme-as-process"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/programme-as-process/" target="_blank" rel="noopener noreferrer">Programme as process?</a><p class="summary">What presents itself as a defence of a programme as a basis for class unity turns out to be Cliffism or a variant of the so‑called transitional method advocated by Leon Trotsky. Mike Macnair critiques Andreas Chari</p><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/second-verse-same-zionist-song"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/second-verse-same-zionist-song/" target="_blank" rel="noopener noreferrer">Second verse, same Zionist song</a><p class="summary">Benjamin Netanyahu’s government has gone. The new government will be different, but only in details, says Yassamine Mather. The suffering in Gaza, the West Bank colonisation and the war against Iran will continue</p><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/coalition-of-contradictions"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/coalition-of-contradictions/" target="_blank" rel="noopener noreferrer">Coalition of contradictions</a><p class="summary">Only shared opposition to Netanyahu unites Gadi Eisenkot’s government. Moshé Machover examines the Knesset parties, welcomes some improvements and anticipates a collapse, even something approaching civil war</p><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="weekly-worker" data-id="http://weeklyworker.co.uk/worker/1614/george-bailey-to-tyler-durden"><a class="headline" href="http://weeklyworker.co.uk/worker/1614/george-bailey-to-tyler-durden/" target="_blank" rel="noopener noreferrer">George Bailey to Tyler Durden</a><p class="summary">Rereleased to mark its 80th anniversary, It’s a wonderful life is back in cinemas. Paul Demarty reconsiders a Christmas classic that was never intended to be Chrismassy at all</p><p class="meta"><span class="source">Weekly Worker</span><time datetime="2026-12-18T05:03:27.816876+00:00" data-undated="1">18 Dec 05:03</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuela-ny-judge-holds-hearing-on-maduro-sovereign-immunity-ruling-in-due-course"><a class="headline" href="https://venezuelanalysis.com/news/venezuela-ny-judge-holds-hearing-on-maduro-sovereign-immunity-ruling-in-due-course/" target="_blank" rel="noopener noreferrer">Venezuela: NY Judge Holds Hearing on Maduro Sovereign Immunity, Ruling ‘In Due Course’</a><p class="summary">Caracas, December 17, 2026 (venezuelanalysis.com) – Venezuelan President Nicolás Maduro and First Lady Cilia Flores appeared in court on Thursday for a hearing focused on efforts to dismiss US charges on grounds of…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-17T23:17:23+00:00">17 Dec 23:17</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/17/2026-year-end-special"><a class="headline" href="https://breakthroughnews.org/2026/12/17/2026-year-end-special/" target="_blank" rel="noopener noreferrer">2026 BT Live Year-End Special</a><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-17T21:51:50+00:00">17 Dec 21:51</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/why-dancing-israelis-story-wont-go-away/51813"><a class="headline" href="https://electronicintifada.net/content/why-dancing-israelis-story-wont-go-away/51813" target="_blank" rel="noopener noreferrer">Why the “Dancing Israelis” story won’t go away</a><p class="summary">Missing details and leads not pursued by FBI suggest more to be learned about the Israelis arrested on 11 September.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-17T16:12:49+00:00">17 Dec 16:12</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/british-billionaire-gary-lubner-suing-electronic-intifada/51818"><a class="headline" href="https://electronicintifada.net/content/british-billionaire-gary-lubner-suing-electronic-intifada/51818" target="_blank" rel="noopener noreferrer">British billionaire Gary Lubner is suing The Electronic Intifada</a><p class="summary">Free speech is threatened by lawsuits targeting public interest reporting.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-17T13:44:55+00:00">17 Dec 13:44</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="breakthrough-news" data-id="https://breakthroughnews.org/2026/12/17/im-done-us-air-force-pilot-is-first-to-receive-honorable-discharge-as-conscientious-objector-over-iran-war"><a class="headline" href="https://breakthroughnews.org/2026/12/17/im-done-us-air-force-pilot-is-first-to-receive-honorable-discharge-as-conscientious-objector-over-iran-war/" target="_blank" rel="noopener noreferrer">‘I’m done’: US Air Force pilot is first to receive honorable discharge as conscientious objector over Iran war</a><p class="summary">US Air Force 2nd Lt. Alejandro Muniz was granted an honorable discharge as a conscientious objector after the Minab school bombing deepened his opposition to the war on Iran.</p><p class="meta"><span class="source">Breakthrough News</span><time datetime="2026-12-17T12:51:14+00:00">17 Dec 12:51</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="asa-winstanley" data-id="https://asawinstanley.substack.com/p/uk-rejected-hamas-appeal-without"><a class="headline" href="https://asawinstanley.substack.com/p/uk-rejected-hamas-appeal-without" target="_blank" rel="noopener noreferrer">UK rejected Hamas appeal without reading it, court hears</a><p class="summary">Terrorism Act allows banned group to apply to be removed.</p><p class="meta"><span class="source">Asa Winstanley</span><time datetime="2026-12-17T06:01:33+00:00">17 Dec 06:01</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/asa-winstanley/uk-rejected-hamas-appeal-without-reading-it-court-hears"><a class="headline" href="https://electronicintifada.net/blogs/asa-winstanley/uk-rejected-hamas-appeal-without-reading-it-court-hears" target="_blank" rel="noopener noreferrer">UK rejected Hamas appeal without reading it, court hears</a><p class="summary">Terrorism Act allows banned group to apply to be removed.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-16T19:34:02+00:00">16 Dec 19:34</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuela-rodriguez-issues-presidential-pardons-calls-for-national-reconciliation"><a class="headline" href="https://venezuelanalysis.com/news/venezuela-rodriguez-issues-presidential-pardons-calls-for-national-reconciliation/" target="_blank" rel="noopener noreferrer">Venezuela: Rodríguez Issues Presidential Pardons, Calls for National Reconciliation</a><p class="summary">Mérida, December 16, 2026 (venezuelanalysis.com) – Venezuelan Acting President Delcy Rodríguez announced on Monday the signing of a presidential pardon decree she described as “the largest in the country’s history.” The…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-16T19:00:00+00:00">16 Dec 19:00</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/david-cronin/reset-talk-ignores-how-eu-helped-israel-make-genocide-respectable"><a class="headline" href="https://electronicintifada.net/blogs/david-cronin/reset-talk-ignores-how-eu-helped-israel-make-genocide-respectable" target="_blank" rel="noopener noreferrer">&quot;Reset&quot; talk ignores how EU helped Israel to make genocide respectable</a><p class="summary">Cooperation actually increased during the Netanyahu era.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-16T08:05:07+00:00">16 Dec 08:05</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="cosmonaut" data-id="http://cosmonautmag.com/2026/12/the-transition-to-a-socialist-housing-model-from-commodity-to-democratic-housing-planning"><a class="headline" href="http://cosmonautmag.com/2026/12/the-transition-to-a-socialist-housing-model-from-commodity-to-democratic-housing-planning" target="_blank" rel="noopener noreferrer">The Transition to a Socialist Housing Model: From Commodity to Democratic Housing Planning</a><p class="summary">Critically evaluating historic examples from the Soviet Union, Cuba, Yugoslavia, and East Germany alongside the failures of contemporary capitalism, Aingeru Ruiz envisions how the democratic economic planning of housing…</p><p class="meta"><span class="source">Cosmonaut</span><time datetime="2026-12-15T22:29:15+00:00">15 Dec 22:29</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="gabriel-rockhill" data-id="https://gabrielrockhill.substack.com/p/who-paid-the-pipers-the-compatible"><a class="headline" href="https://gabrielrockhill.substack.com/p/who-paid-the-pipers-the-compatible" target="_blank" rel="noopener noreferrer">WHO PAID THE PIPERS? · THE COMPATIBLE LEFT · IMPERIAL MARXISM with Gabriel Rockhill | BALAKLAVA</a><p class="summary">Watch now (43 mins) | Interview with Irene Zugasti on Balaklava (in Spanish with English Subtitles)</p><p class="meta"><span class="source">Gabriel Rockhill</span><time datetime="2026-12-15T22:08:56+00:00">15 Dec 22:08</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="mintpress-news" data-id="https://www.mintpressnews.com/iranian-ballistic-missiles-annihilate-us-drone-comms-centre-as-ansarallah-capture-taiz-positions/291353"><a class="headline" href="https://www.mintpressnews.com/iranian-ballistic-missiles-annihilate-us-drone-comms-centre-as-ansarallah-capture-taiz-positions/291353/" target="_blank" rel="noopener noreferrer">Iranian Ballistic Missiles ‘Annihilate’ US Drone Comms Centre As Ansarallah Capture Taiz Positions</a><p class="summary">Iran’s Islamic Revolutionary Guard Corps (IRGC) announced the total destruction of a US Communications Centre for drone operations at the Ali al-Salem airbase in Kuwait – making good on their pledge to respond…</p><p class="meta"><span class="source">MintPress News</span><time datetime="2026-12-15T20:26:18+00:00">15 Dec 20:26</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuelan-oil-output-contracts-as-exxonmobil-targets-ventures-with-russian-chinese-participation"><a class="headline" href="https://venezuelanalysis.com/news/venezuelan-oil-output-contracts-as-exxonmobil-targets-ventures-with-russian-chinese-participation/" target="_blank" rel="noopener noreferrer">Venezuelan Oil Output Contracts as ExxonMobil Targets Ventures with Russian, Chinese Participation</a><p class="summary">Caracas, December 15, 2026 (venezuelanalysis.com) – Venezuela’s oil production and exports fell last month despite the acting Delcy Rodríguez government’s efforts to turn the industry around through foreign corporate…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-15T18:47:38+00:00">15 Dec 18:47</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="vijay-prashad" data-id="https://luciddialectics.substack.com/p/a-civilisation-of-small-boats"><a class="headline" href="https://luciddialectics.substack.com/p/a-civilisation-of-small-boats" target="_blank" rel="noopener noreferrer">A Civilisation of Small Boats</a><p class="summary">A poem</p><p class="meta"><span class="source">Vijay Prashad</span><time datetime="2026-12-15T17:38:15+00:00">15 Dec 17:38</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="monthly-review" data-id="https://monthlyreview.org/yet-another-insidious-nearly-unknown-cia-operation-toppling-the-first-ministry-kerala-the-cia-and-the-struggle-for-social-justice"><a class="headline" href="https://monthlyreview.org/yet-another-insidious-nearly-unknown-cia-operation-toppling-the-first-ministry-kerala-the-cia-and-the-struggle-for-social-justice/" target="_blank" rel="noopener noreferrer">Yet another insidious, nearly unknown CIA operation… “Toppling the First Ministry: Kerala, the CIA, and the Struggle for Social Justice”</a><p class="summary">&quot;With the Congress party’s endorsement and encouragement, right wing forces that included the CIA-linked evangelical Anti communist Christian crusade and Catholic church — with the financial backing of big landlord and…</p><p class="meta"><span class="source">Monthly Review</span><time datetime="2026-12-15T17:33:21+00:00">15 Dec 17:33</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="where-s-your-ed-at" data-id="https://www.wheresyoured.at/skyvault-doesnt-want-you-reading-this-article"><a class="headline" href="https://www.wheresyoured.at/skyvault-doesnt-want-you-reading-this-article/" target="_blank" rel="noopener noreferrer">SkyVault Doesn&#x27;t Want You Reading This Article</a><p class="summary">If you liked this piece, you should subscribe to my premium newsletter, and you can subscribe on the following links for either $18 a quarter , or $7 a month . As I’ll now recount, SkyVault AI LLC has sent me legal…</p><p class="meta"><span class="source">Where&#x27;s Your Ed At</span><time datetime="2026-12-15T16:29:41+00:00">15 Dec 16:29</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/always-primed-next-catastrophe/51809"><a class="headline" href="https://electronicintifada.net/content/always-primed-next-catastrophe/51809" target="_blank" rel="noopener noreferrer">Always primed for the next catastrophe</a><p class="summary">Blasts and explosions in Gaza do not desensitize you to violence; they only shock your body into expecting more trauma at every turn.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-15T16:21:38+00:00">15 Dec 16:21</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/how-does-one-teach-gazan-dialect-shway-shway/51811"><a class="headline" href="https://electronicintifada.net/content/how-does-one-teach-gazan-dialect-shway-shway/51811" target="_blank" rel="noopener noreferrer">How does one teach Gazan dialect? Shway, shway.</a><p class="summary">I teach my language online to students thousands of miles away, but I still hesitate while speaking the Gazan dialect in public in Egypt.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-15T15:00:32+00:00">15 Dec 15:00</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/tamara-nassar/why-israel-lobby-wants-influence-wikipedia"><a class="headline" href="https://electronicintifada.net/blogs/tamara-nassar/why-israel-lobby-wants-influence-wikipedia" target="_blank" rel="noopener noreferrer">Why the Israel lobby wants to influence Wikipedia</a><p class="summary">Will the ADL manipulate Palestine content on AI chatbots?</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-14T17:00:29+00:00">14 Dec 17:00</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuelan-govt-clears-idb-arrears-presents-2027-budget-and-debt-ceiling"><a class="headline" href="https://venezuelanalysis.com/news/venezuelan-govt-clears-idb-arrears-presents-2027-budget-and-debt-ceiling/" target="_blank" rel="noopener noreferrer">Venezuelan Gov’t Clears IDB Arrears, Presents 2027 Budget and Debt Ceiling</a><p class="summary">Caracas, December 14, 2026 (venezuelanalysis.com) – Venezuela has regained access to financing from the Inter-American Development Bank (IDB) after a US $2.87 billion bridge loan cleared outstanding debt to the…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-14T14:00:00+00:00">14 Dec 14:00</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="media-lens" data-id="https://www.medialens.org/2026/naza-shocking-revelations-about-israels-gaza-genocide-and-the-relative-silence-of-uk-media"><a class="headline" href="https://www.medialens.org/2026/naza-shocking-revelations-about-israels-gaza-genocide-and-the-relative-silence-of-uk-media/" target="_blank" rel="noopener noreferrer">NAZA: Shocking Revelations About Israel’s Gaza Genocide – And The Relative Silence Of UK Media</a><p class="summary">‘NAZA: A Window Into Systems Of Mass Killing’ is a 78-minute documentary focusing on testimony from 24 unidentified Israeli military intelligence officers and soldiers involved in the spying and remote killing of…</p><p class="meta"><span class="source">Media Lens</span><time datetime="2026-12-14T10:12:30+00:00">14 Dec 10:12</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="vijay-prashad" data-id="https://luciddialectics.substack.com/p/chatting-about-marxism"><a class="headline" href="https://luciddialectics.substack.com/p/chatting-about-marxism" target="_blank" rel="noopener noreferrer">Chatting about Marxism</a><p class="summary">Three clips</p><p class="meta"><span class="source">Vijay Prashad</span><time datetime="2026-12-12T21:27:49+00:00">12 Dec 21:27</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/columns/hegseths-visit-and-the-battlefield-of-identity"><a class="headline" href="https://venezuelanalysis.com/columns/hegseths-visit-and-the-battlefield-of-identity/" target="_blank" rel="noopener noreferrer">Hegseth’s Visit and the Battlefield of Identity</a><p class="summary">The Venezuelan people, like others in Latin America and the Caribbean, forged itself in the context of 500 years of Western colonialism and imperialism. Venezuelans have learned to re-exist in the face of the most…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-12T21:00:00+00:00">12 Dec 21:00</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="mintpress-news" data-id="https://www.mintpressnews.com/israel-in-chaos-as-netanyahu-removed-from-office/291348"><a class="headline" href="https://www.mintpressnews.com/israel-in-chaos-as-netanyahu-removed-from-office/291348/" target="_blank" rel="noopener noreferrer">‘Israel In Chaos’ As Netanyahu Removed From Office</a><p class="summary">Benjamin Netanyahu has vowed to put up a fight after a new Israeli government has been formed without him – internal unrest is anticipated to be on its way. In this edition of The Target, Mint Press News’ Robert…</p><p class="meta"><span class="source">MintPress News</span><time datetime="2026-12-12T20:18:35+00:00">12 Dec 20:18</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="mintpress-news" data-id="https://www.mintpressnews.com/spains-fascist-vox-party-bankrolled-by-us-israeli-proxy-terror-group-mek/291342"><a class="headline" href="https://www.mintpressnews.com/spains-fascist-vox-party-bankrolled-by-us-israeli-proxy-terror-group-mek/291342/" target="_blank" rel="noopener noreferrer">Spain’s Fascist Vox Party Bankrolled by US, Israeli Proxy Terror Group MEK</a><p class="summary">The streets of Spain are filled with marchers giving Nazi salutes, celebrating the electoral achievements of the far-right Vox Party, who are poised to form a ruling coalition with other conservative forces. Few…</p><p class="meta"><span class="source">MintPress News</span><time datetime="2026-12-11T20:38:56+00:00">11 Dec 20:38</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/palestine-pictures-november-2026/51807"><a class="headline" href="https://electronicintifada.net/content/palestine-pictures-november-2026/51807" target="_blank" rel="noopener noreferrer">Palestine in Pictures: November 2026</a><p class="summary">A monthly digest of key developments in Palestine showcasing powerful images by photojournalists.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-11T20:33:45+00:00">11 Dec 20:33</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuelan-national-assembly-pushes-reforms-to-expand-tax-collection"><a class="headline" href="https://venezuelanalysis.com/news/venezuelan-national-assembly-pushes-reforms-to-expand-tax-collection/" target="_blank" rel="noopener noreferrer">Venezuelan National Assembly Pushes Reforms to Expand Tax Collection</a><p class="summary">Mérida, December 11, 2026 (venezuelanalysis.com) – The Venezuelan National Assembly preliminarily approved five tax reform bills on Wednesday aimed at expanding the country’s tax base. Acting President Delcy Rodríguez…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-11T17:52:27+00:00">11 Dec 17:52</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="where-s-your-ed-at" data-id="https://www.wheresyoured.at/premium-did-softbank-work-with-alice-huang"><a class="headline" href="https://www.wheresyoured.at/premium-did-softbank-work-with-alice-huang/" target="_blank" rel="noopener noreferrer">Premium: Did SoftBank Work With Alice Huang?</a><p class="summary">Soundtrack: Muse - Hush (Ft. Ellie Goulding) In this week’s premium, I’m digging into one of the strangest stories I’ve ever run across, and sharing the results of endless investigations, pulls of both national and…</p><p class="meta"><span class="source">Where&#x27;s Your Ed At</span><time datetime="2026-12-11T17:39:12+00:00">11 Dec 17:39</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="mintpress-news" data-id="https://www.mintpressnews.com/iran-hezbollah-combat-israeli-plot-as-yemen-assassinates-syrian-officers-strikes-sky-scraper-2/291337"><a class="headline" href="https://www.mintpressnews.com/iran-hezbollah-combat-israeli-plot-as-yemen-assassinates-syrian-officers-strikes-sky-scraper-2/291337/" target="_blank" rel="noopener noreferrer">Iran-Hezbollah Combat Israeli Plot As Yemen Assassinates Syrian Officers &amp; Strikes Sky Scraper</a><p class="summary">Lebanon surpasses the point of no return as protests erupt against the nation’s US-backed government, while Iran has formally declared its intent to break the blockade and Yemen has taken out senior Syrian military…</p><p class="meta"><span class="source">MintPress News</span><time datetime="2026-12-11T17:33:28+00:00">11 Dec 17:33</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="cosmonaut" data-id="http://cosmonautmag.com/2026/12/zombies-versus-materialism"><a class="headline" href="http://cosmonautmag.com/2026/12/zombies-versus-materialism" target="_blank" rel="noopener noreferrer">Zombies versus Materialism</a><p class="summary">Turning the &quot;philosophical zombie&quot; argument on its head and defending a unified materialist framework for understanding mind and reality, Ian Wright critically assesses David Chalmers’ ‘hard problem’ of consciousness…</p><p class="meta"><span class="source">Cosmonaut</span><time datetime="2026-12-11T04:06:05+00:00">11 Dec 04:06</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/creating-moments-childhood-dark-winter/51805"><a class="headline" href="https://electronicintifada.net/content/creating-moments-childhood-dark-winter/51805" target="_blank" rel="noopener noreferrer">Creating moments of childhood in the dark of winter</a><p class="summary">1.4 million people in Gaza still displaced in tents face a fourth winter under genocide.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-10T16:40:10+00:00">10 Dec 16:40</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="vijay-prashad" data-id="https://luciddialectics.substack.com/p/chatting-with-glenn-diesen"><a class="headline" href="https://luciddialectics.substack.com/p/chatting-with-glenn-diesen" target="_blank" rel="noopener noreferrer">Chatting with Glenn Diesen</a><p class="summary">On the world</p><p class="meta"><span class="source">Vijay Prashad</span><time datetime="2026-12-10T15:20:37+00:00">10 Dec 15:20</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuela-industry-workers-denounce-kidnapping-amid-end-of-year-bonus-demands"><a class="headline" href="https://venezuelanalysis.com/news/venezuela-industry-workers-denounce-kidnapping-amid-end-of-year-bonus-demands/" target="_blank" rel="noopener noreferrer">Venezuela: Industry Workers Denounce ‘Kidnapping’ amid End-of-Year Bonus Demands</a><p class="summary">Caracas, December 9, 2026 (venezuelanalysis.com) – Five Venezuelan industry workers reappeared on Wednesday morning following more than 48 hours missing amid ongoing labor protests at the state-owned Ferrominera Orinoco…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-10T01:14:00+00:00">10 Dec 01:14</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/gaza-runs-generators-who-runs-generators/51806"><a class="headline" href="https://electronicintifada.net/content/gaza-runs-generators-who-runs-generators/51806" target="_blank" rel="noopener noreferrer">Gaza runs on generators. But who runs the generators?</a><p class="summary">Between electric generators and damaged solar panels, the tangled system that keeps the power on in Gaza is heavily strained.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-09T20:01:13+00:00">09 Dec 20:01</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/eli-gerzon/livestream-prison-strengthened-my-fervor-palestine-says-fergie-chambers"><a class="headline" href="https://electronicintifada.net/blogs/eli-gerzon/livestream-prison-strengthened-my-fervor-palestine-says-fergie-chambers" target="_blank" rel="noopener noreferrer">Livestream: Prison strengthened my fervor for Palestine, says Fergie Chambers</a><p class="summary">Momodou Taal and Fergie Chambers discuss “weak” US case against Chambers. Jon Elmer on Ansarallah’s mountain assault in Yemen.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-09T15:48:29+00:00">09 Dec 15:48</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="gabriel-rockhill" data-id="https://gabrielrockhill.substack.com/p/why-do-the-intellectuals-of-the-true"><a class="headline" href="https://gabrielrockhill.substack.com/p/why-do-the-intellectuals-of-the-true" target="_blank" rel="noopener noreferrer">Why do the Intellectuals of the TRUE LEFT always rush to the aid of the EMPIRE?</a><p class="summary">OttolinaTV Presentation (in Italian and English)</p><p class="meta"><span class="source">Gabriel Rockhill</span><time datetime="2026-12-09T13:56:36+00:00">09 Dec 13:56</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/david-cronin/fresh-evidence-irelands-groveling-towards-israel-lobby"><a class="headline" href="https://electronicintifada.net/blogs/david-cronin/fresh-evidence-irelands-groveling-towards-israel-lobby" target="_blank" rel="noopener noreferrer">Fresh evidence of Ireland&#x27;s groveling towards Israel lobby</a><p class="summary">Dublin government protects a memorial to war criminal Chaim Herzog.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-09T08:30:11+00:00">09 Dec 08:30</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="asa-winstanley" data-id="https://asawinstanley.substack.com/p/elbit-retreats-from-fifth-uk-site"><a class="headline" href="https://asawinstanley.substack.com/p/elbit-retreats-from-fifth-uk-site" target="_blank" rel="noopener noreferrer">Elbit retreats from fifth UK site, despite Palestine Action ban</a><p class="summary">Israeli drone maker’s UK presence in doubt.</p><p class="meta"><span class="source">Asa Winstanley</span><time datetime="2026-12-09T06:01:42+00:00">09 Dec 06:01</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuela-rodriguez-calls-jan-3-attacks-transformative-thanks-trump-in-nyt-interview"><a class="headline" href="https://venezuelanalysis.com/news/venezuela-rodriguez-calls-jan-3-attacks-transformative-thanks-trump-in-nyt-interview/" target="_blank" rel="noopener noreferrer">Venezuela: Rodríguez Calls Jan. 3 Attacks ‘Transformative,’ Thanks Trump in NYT Interview</a><p class="summary">Mérida, December 8, 2026 (venezuelanalysis.com) – Venezuelan Acting President Delcy Rodríguez referred to the US’ January 3 military strikes and kidnapping of President Nicolás Maduro as a “transformative event” in an…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-08T23:35:22+00:00">08 Dec 23:35</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="monthly-review" data-id="https://monthlyreview.org/forthcoming-grand-theft-capital"><a class="headline" href="https://monthlyreview.org/forthcoming-grand-theft-capital/" target="_blank" rel="noopener noreferrer">Hitting the mark: “Grand Theft Capital”, by Fred Magdoff and John Bellamy Foster</a><p class="summary">The latest, in The Guardian: &quot;As the radical economists Fred Magdoff and John Bellamy Foster show in their new book, Grand Theft Capital: What Workers Should Know About the Affordability Crisis, the share of national…</p><p class="meta"><span class="source">Monthly Review</span><time datetime="2026-12-08T20:31:27+00:00">08 Dec 20:31</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="where-s-your-ed-at" data-id="https://www.wheresyoured.at/the-great-siliconspiracy"><a class="headline" href="https://www.wheresyoured.at/the-great-siliconspiracy/" target="_blank" rel="noopener noreferrer">The Great SiliConspiracy</a><p class="summary">If you liked this piece, you should subscribe to my premium newsletter, and you can subscribe on the following links: $70 a year , $18 a quarter , or $7 a month . In return, you get a weekly premium newsletter that…</p><p class="meta"><span class="source">Where&#x27;s Your Ed At</span><time datetime="2026-12-08T17:38:24+00:00">08 Dec 17:38</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="monthly-review" data-id="https://monthlyreview.org/amos-cecchis-monopoly-finance-and-the-crisis-of-capitalism-paul-sweezy-and-his-legacy"><a class="headline" href="https://monthlyreview.org/amos-cecchis-monopoly-finance-and-the-crisis-of-capitalism-paul-sweezy-and-his-legacy/" target="_blank" rel="noopener noreferrer">Amos Cecchi’s “Monopoly, Finance, and the Crisis of Capitalism: Paul Sweezy and his Legacy”</a><p class="summary">Forthcoming, in the History of Economics Review (Vol 93, No. 1): &quot;...Cecchi devotes more than half the book to Sweezy’s later work, including some important elements that have been somewhat neglected by previous…</p><p class="meta"><span class="source">Monthly Review</span><time datetime="2026-12-08T17:36:53+00:00">08 Dec 17:36</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/blogs/asa-winstanley/elbit-retreats-fifth-uk-site-despite-palestine-action-ban"><a class="headline" href="https://electronicintifada.net/blogs/asa-winstanley/elbit-retreats-fifth-uk-site-despite-palestine-action-ban" target="_blank" rel="noopener noreferrer">Elbit retreats from fifth UK site, despite Palestine Action ban</a><p class="summary">Israeli drone maker’s UK presence in doubt.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-08T16:49:31+00:00">08 Dec 16:49</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="cosmonaut" data-id="http://cosmonautmag.com/2026/12/tell-no-lies-the-long-march-of-norman-finkelstein"><a class="headline" href="http://cosmonautmag.com/2026/12/tell-no-lies-the-long-march-of-norman-finkelstein" target="_blank" rel="noopener noreferrer">Tell No Lies: The Long March of Norman Finkelstein</a><p class="summary">Reviewing Gaza&#x27;s Gravediggers by Norman Finkelstein, Jacob Zenhenko documents the dissident academic&#x27;s career, feuds, and victims.</p><p class="meta"><span class="source">Cosmonaut</span><time datetime="2026-12-08T16:22:33+00:00">08 Dec 16:22</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="vijay-prashad" data-id="https://luciddialectics.substack.com/p/the-nurse-who-lives-on-in-five-people"><a class="headline" href="https://luciddialectics.substack.com/p/the-nurse-who-lives-on-in-five-people" target="_blank" rel="noopener noreferrer">The nurse who lives on in five people</a><p class="summary">Our trade union comrade Sanjana</p><p class="meta"><span class="source">Vijay Prashad</span><time datetime="2026-12-07T22:57:38+00:00">07 Dec 22:57</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/israel-divestment-wave-sweeps-across-us/51798"><a class="headline" href="https://electronicintifada.net/content/israel-divestment-wave-sweeps-across-us/51798" target="_blank" rel="noopener noreferrer">Israel divestment wave sweeps across the US</a><p class="summary">Support for Palestine is translating into tangible gains in ballot initiatives and council votes.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-07T17:51:28+00:00">07 Dec 17:51</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/news/venezuela-campesinos-defend-right-to-land-denounce-landowner-political-influence"><a class="headline" href="https://venezuelanalysis.com/news/venezuela-campesinos-defend-right-to-land-denounce-landowner-political-influence/" target="_blank" rel="noopener noreferrer">Venezuela: Campesinos Defend Right to Land, Denounce Landlord Intimidation</a><p class="summary">Caracas, December 7, 2026 (venezuelanalysis.com) – Venezuelan campesino families in Lara State have denounced attacks by a local landowner to evict them from lands where they have produced food for decades. The…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-07T16:23:04+00:00">07 Dec 16:23</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="electronic-intifada" data-id="https://electronicintifada.net/content/gazas-children-long-study-peace/51780"><a class="headline" href="https://electronicintifada.net/content/gazas-children-long-study-peace/51780" target="_blank" rel="noopener noreferrer">Gaza’s children long to study in peace</a><p class="summary">Nearly every single school building in the Strip has been damaged or destroyed by Israel, leaving a generation missing out on formal education.</p><p class="meta"><span class="source">Electronic Intifada</span><time datetime="2026-12-07T14:28:06+00:00">07 Dec 14:28</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="venezuelanalysis" data-id="https://venezuelanalysis.com/interviews/anyer-partidas-unfettered-duty-free-rice-imports-put-national-production-at-risk"><a class="headline" href="https://venezuelanalysis.com/interviews/anyer-partidas-unfettered-duty-free-rice-imports-put-national-production-at-risk/" target="_blank" rel="noopener noreferrer">Anyer Partidas: ‘Unfettered, Duty-Free Rice Imports Put National Production at Risk’</a><p class="summary">Anyer Daniel Partidas is a rice producer and organizer from Calabozo, Guárico State, one of the main agricultural regions in Venezuela. In this interview, Partidas discusses the rice sector’s ongoing crisis, its causes…</p><p class="meta"><span class="source">Venezuelanalysis</span><time datetime="2026-12-05T20:11:00+00:00">05 Dec 20:11</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="jason-hickel" data-id="https://jasonhickel.substack.com/p/the-new-sustainable-development-index"><a class="headline" href="https://jasonhickel.substack.com/p/the-new-sustainable-development-index" target="_blank" rel="noopener noreferrer">The new Sustainable Development Index: it’s here!</a><p class="summary">Find out which countries top the tables.</p><p class="meta"><span class="source">Jason Hickel</span><time datetime="2026-12-04T12:28:38+00:00">04 Dec 12:28</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="vijay-prashad" data-id="https://luciddialectics.substack.com/p/smile-into-the-sun-for-me"><a class="headline" href="https://luciddialectics.substack.com/p/smile-into-the-sun-for-me" target="_blank" rel="noopener noreferrer">Smile into the Sun for Me</a><p class="summary">A poem (the text and a video)</p><p class="meta"><span class="source">Vijay Prashad</span><time datetime="2026-12-03T11:23:46+00:00">03 Dec 11:23</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="vijay-prashad" data-id="https://luciddialectics.substack.com/p/what-china-offers-the-world"><a class="headline" href="https://luciddialectics.substack.com/p/what-china-offers-the-world" target="_blank" rel="noopener noreferrer">What China Offers the World</a><p class="summary">My talk at Global South Academic Forum 2026</p><p class="meta"><span class="source">Vijay Prashad</span><time datetime="2026-11-24T14:13:05+00:00">24 Nov 14:13</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="critique-of-crisis-theory" data-id="https://critiqueofcrisistheory.com/2026/11/23/anwar-shaikh-and-the-unfinished-critique-of-political-economy"><a class="headline" href="https://critiqueofcrisistheory.com/2026/11/23/anwar-shaikh-and-the-unfinished-critique-of-political-economy/" target="_blank" rel="noopener noreferrer">Anwar Shaikh and the Unfinished Critique of Political Economy</a><p class="summary">In the weeks leading up to the U.S. midterm election, various reports suggested that, afterward, Trump would launch a three-day bombing campaign against Iran, possibly including the use of a “tactical” nuclear bomb…</p><p class="meta"><span class="source">Critique of Crisis Theory</span><time datetime="2026-11-24T03:31:10+00:00">24 Nov 03:31</time><button class="mark" type="button" title="Mark as read"></button></p></li><li class="item" data-source="aaron-mat" data-id="https://www.aaronmate.net/p/helping-gaza-is-not-a-crime-partner"><a class="headline" href="https://www.aaronmate.net/p/helping-gaza-is-not-a-crime-partner" target="_blank" rel="noopener noreferrer">Helping Gaza is not a crime: Partner of jailed activist Fergie Chambers on US extradition case</a><p class="summary">Fergie Chambers, a donor to Palestine aid projects, is fighting a US extradition request in Spain over dubious “terror” financing allegations. Chambers’ partner, Stella Schnabel, discusses the case.</p><p class="meta"><span class="source">Aaron Maté</span><time datetime="2026-11-19T23:21:59+00:00">19 Nov 23:21</time><button class="mark" type="button" title="Mark as read"></button></p></li>
+  </ul>
+
+  <footer><p class="problems">Unavailable this run: CounterPunch (HTTP 403)</p></footer>
+</div>
+
+<script>
+  // Relative times are computed in the browser so a cached page never
+  // shows a stale "2 hours ago".
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const UNITS = [["year",31536000],["month",2592000],["week",604800],
+                 ["day",86400],["hour",3600],["minute",60]];
+  for (const el of document.querySelectorAll("time[datetime]")) {
+    const secs = (Date.now() - new Date(el.dateTime)) / 1000;
+    const unit = UNITS.find(([, s]) => secs >= s);
+    const rel = unit ? rtf.format(-Math.floor(secs / unit[1]), unit[0]) : "just now";
+    el.title = el.textContent;
+    // Sources that publish no date get "first seen", not a claimed pub date.
+    if (el.dataset.undated) {
+      el.textContent = "first seen " + rel;
+      el.title = "This source publishes no date; " + el.title + " is when this link first appeared.";
+    } else {
+      el.textContent = rel;
+    }
+  }
+
+  const list = document.getElementById("list");
+  const items = [...list.querySelectorAll(".item")];
+  const sourceChips = [...document.querySelectorAll(".chip.src")];
+  const countEl = document.getElementById("shown");
+  const clearBtn = document.getElementById("clear");
+
+  // Two independent source filters: `focus` narrows to a single source,
+  // `excluded` hides several. Focus wins while it's set — combining them
+  // would let you focus a source and exclude it at the same time.
+  const unreadEl = document.getElementById("unread");
+  const unreadBtn = document.getElementById("unread-only");
+  const markAllBtn = document.getElementById("mark-all");
+
+  const saved = JSON.parse(localStorage.getItem("newsfeed-filters") || "{}");
+  let focus = saved.focus || null;
+  let unreadOnly = Boolean(saved.unreadOnly);
+  const excluded = new Set(saved.excluded || []);
+
+  // Read state is keyed by canonical link and kept separately, so clearing
+  // filters never clears what you've read. Each entry stores when it was
+  // marked, and old ones expire — pruning to "stories on the page right now"
+  // would wipe a source's history during a transient feed outage, and every
+  // one of its stories would come back unread.
+  const READ_TTL_DAYS = 180;
+  const raw = JSON.parse(localStorage.getItem("newsfeed-read") || "{}");
+  const horizon = Date.now() - READ_TTL_DAYS * 86400000;
+  const read = new Map(
+    Object.entries(Array.isArray(raw) ? {} : raw).filter(([, at]) => at > horizon));
+
+  function saveRead() {
+    localStorage.setItem("newsfeed-read", JSON.stringify(Object.fromEntries(read)));
+  }
+
+  // Stories marked read in this session stay on screen even under "unread
+  // only", so the list doesn't reshuffle under the cursor as you work down
+  // it. Not persisted: they're gone on the next load, which is the point.
+  const justRead = new Set();
+
+  function setRead(item, value) {
+    const id = item.dataset.id;
+    if (value) {
+      read.set(id, Date.now());
+      justRead.add(id);
+    } else {
+      read.delete(id);
+      justRead.delete(id);
+    }
+    saveRead();
+  }
+
+  saveRead();  // persist the expiry sweep even if nothing else happens
+
+  function apply() {
+    let shown = 0, unread = 0;
+    for (const item of items) {
+      const src = item.dataset.source;
+      const isRead = read.has(item.dataset.id);
+      const passesSource = focus ? src === focus : !excluded.has(src);
+      const ok = passesSource
+                 && (!unreadOnly || !isRead || justRead.has(item.dataset.id));
+
+      item.hidden = !ok;
+      item.classList.toggle("is-read", isRead);
+      const mark = item.querySelector(".mark");
+      mark.textContent = isRead ? "✓" : "";
+      mark.title = isRead ? "Mark as unread" : "Mark as read";
+      if (ok) shown++;
+      // Unread count tracks the source filter but ignores the unread toggle —
+      // otherwise turning "unread only" on would always report zero left.
+      if (passesSource && !isRead) unread++;
+    }
+
+    for (const c of sourceChips) {
+      const src = c.dataset.source;
+      c.classList.toggle("is-focus", focus === src);
+      c.classList.toggle("is-excluded", !focus && excluded.has(src));
+      c.classList.toggle("is-dimmed", Boolean(focus) && focus !== src);
+    }
+
+    unreadBtn.classList.toggle("is-active", unreadOnly);
+    markAllBtn.hidden = unread === 0;
+    // Only offer "all" when there's actually something to clear.
+    clearBtn.hidden = !focus && excluded.size === 0;
+    countEl.textContent = shown;
+    unreadEl.textContent = unread;
+    localStorage.setItem("newsfeed-filters",
+      JSON.stringify({ focus, excluded: [...excluded], unreadOnly }));
+  }
+
+  function toggleExclude(src) {
+    // Drop any focus — otherwise excluding the focused source would leave an
+    // empty page with no obvious way back.
+    focus = null;
+    if (excluded.has(src)) excluded.delete(src);
+    else excluded.add(src);
+  }
+
+  function toggleFocus(src) {
+    // Focusing is a fresh start: drop exclusions too, so no invisible state
+    // survives behind the focused view and surprises you later.
+    focus = focus === src ? null : src;
+    excluded.clear();
+  }
+
+  const sourcesNav = document.getElementById("sources");
+
+  sourcesNav.addEventListener("click", (ev) => {
+    const chip = ev.target.closest(".chip");
+    if (!chip) return;
+
+    // Swallow the click the browser fires after a long press.
+    if (longPressed) { longPressed = false; return; }
+
+    if (chip === clearBtn) {
+      focus = null;
+      excluded.clear();
+    } else if (chip.dataset.source) {
+      if (ev.shiftKey) toggleExclude(chip.dataset.source);
+      else toggleFocus(chip.dataset.source);
+    }
+    apply();
+  });
+
+  // Touch has no shift key, so a long press is the mobile equivalent of
+  // shift-click. Restricted to touch and pen: on a mouse it would mean a
+  // slow click silently excluded a source instead of focusing it.
+  const LONG_PRESS_MS = 450;
+  const MOVE_TOLERANCE = 12;   // px; a resting finger is never perfectly still
+  let pressTimer = null;
+  let longPressed = false;
+  let pressChip = null;
+  let pressX = 0, pressY = 0;
+
+  function cancelPress() {
+    if (pressTimer !== null) { clearTimeout(pressTimer); pressTimer = null; }
+    if (pressChip) { pressChip.classList.toggle("is-pressing", false); pressChip = null; }
+  }
+
+  sourcesNav.addEventListener("pointerdown", (ev) => {
+    // Anything that isn't a mouse. Some browsers report an empty pointerType,
+    // and treating those as touch is the safer failure.
+    if (ev.pointerType === "mouse") return;
+    const chip = ev.target.closest(".chip.src");
+    if (!chip) return;
+
+    longPressed = false;
+    cancelPress();
+    pressChip = chip;
+    pressX = ev.clientX || 0;
+    pressY = ev.clientY || 0;
+    chip.classList.toggle("is-pressing", true);
+
+    // Keep receiving events for this pointer even if the finger drifts off
+    // the chip, and stop the browser retargeting them elsewhere.
+    if (chip.setPointerCapture && ev.pointerId !== undefined) {
+      try { chip.setPointerCapture(ev.pointerId); } catch (e) { /* not fatal */ }
+    }
+
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      longPressed = true;          // tells the click handler to stand down
+      if (pressChip) pressChip.classList.toggle("is-pressing", false);
+      pressChip = null;
+      toggleExclude(chip.dataset.source);
+      apply();
+    }, LONG_PRESS_MS);
+  });
+
+  // Only a real drag cancels. Cancelling on any pointermove at all meant the
+  // press never survived the tiny jitter of a finger resting on the glass.
+  sourcesNav.addEventListener("pointermove", (ev) => {
+    if (pressTimer === null) return;
+    const dx = (ev.clientX || 0) - pressX;
+    const dy = (ev.clientY || 0) - pressY;
+    if (Math.hypot(dx, dy) > MOVE_TOLERANCE) cancelPress();
+  });
+
+  // Deliberately not pointerleave: setting pointer capture can itself fire
+  // leave events on the old target chain, which would cancel instantly.
+  for (const evt of ["pointerup", "pointercancel"]) {
+    sourcesNav.addEventListener(evt, cancelPress);
+  }
+
+  // Stop iOS/Android offering their own copy-and-select menu on a long press.
+  sourcesNav.addEventListener("contextmenu", (ev) => {
+    if (ev.target.closest(".chip.src")) ev.preventDefault();
+  });
+
+  // Load the page with #debug to see which pointer events actually fire on a
+  // phone. Touch behaviour can't be reproduced in the test harness, so this
+  // is the only way to diagnose it without guessing.
+  if (typeof location !== "undefined" && location.hash.indexOf("debug") !== -1) {
+    const panel = document.createElement("div");
+    panel.style.cssText = "position:fixed;bottom:0;left:0;right:0;max-height:45vh;"
+      + "overflow:auto;background:#000;color:#4f4;font:11px/1.4 monospace;"
+      + "padding:.5rem;z-index:9999;white-space:pre-wrap";
+    document.body.appendChild(panel);
+
+    let n = 0;
+    const t0 = Date.now();
+    const say = (m) => {
+      panel.textContent = (++n) + " +" + (Date.now() - t0) + "ms  " + m
+        + "\n" + panel.textContent.slice(0, 3000);
+    };
+    say("debug on — press and hold a source chip");
+
+    for (const t of ["pointerdown", "pointerup", "pointercancel", "pointerleave",
+                     "contextmenu", "click", "touchstart", "touchend", "touchcancel"]) {
+      sourcesNav.addEventListener(t, (ev) => {
+        const c = ev.target && ev.target.className ? String(ev.target.className) : "-";
+        say(t + "  pointerType=" + (ev.pointerType || "-") + "  target=" + c);
+      }, true);
+    }
+  }
+
+  // Opening a story marks it read; the ✓ button toggles without opening.
+  list.addEventListener("click", (ev) => {
+    const item = ev.target.closest(".item");
+    if (!item) return;
+
+    if (ev.target.closest(".mark")) {
+      setRead(item, !read.has(item.dataset.id));
+      apply();
+    } else if (ev.target.closest(".headline")) {
+      setRead(item, true);
+      apply();
+    }
+  });
+
+  unreadBtn.addEventListener("click", () => {
+    unreadOnly = !unreadOnly;
+    apply();
+  });
+
+  markAllBtn.addEventListener("click", () => {
+    // Only what's currently visible, so it respects the source filter and
+    // can't silently bury stories you've filtered out of sight. Unlike a
+    // single mark, this clears the view — emptying the queue is the point.
+    for (const item of items) if (!item.hidden) read.set(item.dataset.id, Date.now());
+    justRead.clear();
+    saveRead();
+    apply();
+  });
+
+  apply();
+</script>
+</body>
+</html>
